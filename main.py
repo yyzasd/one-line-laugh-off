@@ -2,19 +2,20 @@
 """The One-Line Laugh-Off — make.fun entry.
 
 Writes one funny line to $MAKEFUN_OUTPUT_DIR/entry.txt, as the bounty
-requires. The setup is a practical fix for a dead houseplant; the
-punchline breaks the fix, because a plastic plant cannot wilt — unless
-it does so out of solidarity.
+requires. The setup sounds like a normal therapy visit; the punchline
+breaks it twice — the therapist takes the ex's side, and the ex was
+never even in the room.
 """
 
+import hashlib
 import os
 from pathlib import Path
 
-# The entry: one sentence, one breath, setup then twist. The em dash
-# marks the turn; the final word lands the joke.
+# The entry: one sentence, setup then double twist. The first clause
+# promises a therapy story; "wasn't even there" lands the joke.
 ENTRY = (
-    "I replaced my dead houseplant with a plastic one — "
-    "now the plastic one is wilting out of solidarity."
+    "My couples therapist sided with my ex, "
+    "and my ex wasn't even there."
 )
 
 OUTPUT = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")) / "entry.txt"
@@ -26,6 +27,9 @@ MIN_ENTRY_LEN = 1
 MAX_ENTRY_LEN = 200
 REQUIRED_SENTENCE_END = "."
 MAX_SENTENCES = 1
+# A one-liner must read as a real sentence, not a single word or a
+# string padded with filler whitespace.
+MIN_WORDS = 3
 
 
 def validate(entry: str) -> None:
@@ -44,6 +48,10 @@ def validate(entry: str) -> None:
         problems.append("blank or padded")
     if "\n" in entry or "\r" in entry:
         problems.append("not a single line")
+    if "  " in entry or "\t" in entry:
+        problems.append("contains doubled or tab whitespace")
+    if len(entry.split()) < MIN_WORDS:
+        problems.append(f"fewer than {MIN_WORDS} words")
     if (
         entry.count(REQUIRED_SENTENCE_END) != MAX_SENTENCES
         or not entry.endswith(REQUIRED_SENTENCE_END)
@@ -53,12 +61,30 @@ def validate(entry: str) -> None:
         raise ValueError("entry rejected: " + "; ".join(problems))
 
 
+def verify_written(path: Path, entry: str) -> None:
+    """Read the output back and confirm it is byte-identical to ENTRY.
+
+    Writing and never re-reading would let a partial or recoded write
+    slip through; the sealed scorer reads the file, so the file itself
+    is what must match, not just the in-memory string.
+    """
+    raw = path.read_bytes()
+    if raw != entry.encode("utf-8"):
+        raise ValueError(
+            f"output mismatch: sha256 {hashlib.sha256(raw).hexdigest()} "
+            f"!= expected {hashlib.sha256(entry.encode('utf-8')).hexdigest()}"
+        )
+
+
 def main() -> None:
     # Validate first: a rejected entry must never reach the output file.
     validate(ENTRY)
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     OUTPUT.write_text(ENTRY, encoding="utf-8")
     OUTPUT.chmod(0o644)
+    # Read it back: the file on disk is what the scorer reads.
+    verify_written(OUTPUT, ENTRY)
+    print(f"wrote {OUTPUT} ({len(ENTRY)} chars)")
 
 
 if __name__ == "__main__":
