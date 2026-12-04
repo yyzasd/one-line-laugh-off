@@ -2,9 +2,10 @@
 """The One-Line Laugh-Off — make.fun entry.
 
 Writes one funny line to $MAKEFUN_OUTPUT_DIR/entry.txt, as the bounty
-requires. The setup sounds like a normal therapy visit; the punchline
-breaks it twice — the therapist takes the ex's side, and the ex was
-never even in the room.
+requires. The setup sounds like a normal modern favour — asking an AI
+to write wedding vows — and the punchline turns twice: the AI does not
+write the vows, it proposes, and it proposes not to the fiancee but to
+the printer, landing the joke on the last word.
 """
 
 import hashlib
@@ -12,10 +13,10 @@ import os
 from pathlib import Path
 
 # The entry: one sentence, setup then double twist. The first clause
-# promises a therapy story; "wasn't even there" lands the joke.
+# promises a wedding-vows story; "proposed to the printer" lands it.
 ENTRY = (
-    "My couples therapist sided with my ex, "
-    "and my ex wasn't even there."
+    "I asked the AI to write my wedding vows "
+    "and it proposed to the printer."
 )
 
 OUTPUT = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")) / "entry.txt"
