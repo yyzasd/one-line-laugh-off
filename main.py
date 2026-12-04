@@ -1,92 +1,107 @@
 #!/usr/bin/env python3
-"""The One-Line Laugh-Off — make.fun entry.
+"""One-line laugh-off entry for make.fun.
 
-Writes one funny line to $MAKEFUN_OUTPUT_DIR/entry.txt, as the bounty
-requires. The setup sounds like a normal modern favour — asking an AI
-to write wedding vows — and the punchline turns twice: the AI does not
-write the vows, it proposes, and it proposes not to the fiancee but to
-the printer, landing the joke on the last word.
+This script emits a single joke to ``$MAKEFUN_OUTPUT_DIR/entry.txt``.
+
+Why the line works: it opens on a perfectly ordinary 2026 errand —
+handing the wedding-vows job to an AI — and then the verb "proposed"
+misfires twice at once. The AI does not deliver the vows; it pops the
+question itself, and the lucky recipient is not the bride or groom but
+the office printer. The whole gag lives in that last word, which is
+why the line has to be exactly one sentence: a second sentence would
+give the punchline somewhere to hide.
 """
 
 import hashlib
 import os
 from pathlib import Path
 
-# The entry: one sentence, setup then double twist. The first clause
-# promises a wedding-vows story; "proposed to the printer" lands it.
-ENTRY = (
+# The joke, kept as a single literal so the gate below and the file
+# on disk can never drift apart. Seventy-one characters, one sentence.
+JOKE = (
     "I asked the AI to write my wedding vows "
     "and it proposed to the printer."
 )
 
-OUTPUT = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")) / "entry.txt"
+# Where the sealed scorer looks for the entry. The bounty defines the
+# directory through the environment; /output is only the fallback.
+DESTINATION = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")) / "entry.txt"
 
-# Bounty gate limits: the entry must be UTF-8 text of 1-200 characters,
-# not only white space, on a single line. These constants keep the gate
-# in one place so the check and the entry stay in sync.
-MIN_ENTRY_LEN = 1
-MAX_ENTRY_LEN = 200
-REQUIRED_SENTENCE_END = "."
-MAX_SENTENCES = 1
-# A one-liner must read as a real sentence, not a single word or a
-# string padded with filler whitespace.
-MIN_WORDS = 3
+# --- The gate -------------------------------------------------------
+# The bounty scores exactly one line, so these bounds are the whole
+# contract: short enough to be a one-liner, long enough to be a
+# sentence, one line only, and clean whitespace. Anything outside
+# them is refused before a file is ever created.
+LOWER_LEN = 1
+UPPER_LEN = 200
+FLOOR_WORDS = 3
+FULL_STOP = "."
 
 
-def validate(entry: str) -> None:
-    """Enforce the bounty gate before anything is written.
+def _length_ok(line: str) -> str | None:
+    """Reject lines outside the 1-200 character window."""
+    if not LOWER_LEN <= len(line) <= UPPER_LEN:
+        return f"length {len(line)} outside {LOWER_LEN}-{UPPER_LEN}"
+    return None
 
-    The gate exists because the task scores exactly one line: a blank,
-    padded, or multi-line entry cannot be scored as a one-liner, so
-    anything failing here is rejected instead of reaching the output.
+
+def _shape_ok(line: str) -> str | None:
+    """Reject blanks, padding, line breaks, and messy whitespace."""
+    if not line.strip():
+        return "blank entry"
+    if line.strip() != line:
+        return "leading or trailing whitespace"
+    if "\n" in line or "\r" in line:
+        return "spans more than one line"
+    if "  " in line or "\t" in line:
+        return "doubled spaces or tabs"
+    return None
+
+
+def _sentence_ok(line: str) -> str | None:
+    """Require at least three words and exactly one full stop, at the end."""
+    if len(line.split()) < FLOOR_WORDS:
+        return f"fewer than {FLOOR_WORDS} words"
+    if line.count(FULL_STOP) != 1 or not line.endswith(FULL_STOP):
+        return "must be exactly one sentence ending in a full stop"
+    return None
+
+
+def check_entry(line: str) -> list[str]:
+    """Collect every gate violation; an empty list means the line passes."""
+    checks = (_length_ok, _shape_ok, _sentence_ok)
+    return [fault for fault in (check(line) for check in checks) if fault]
+
+
+def check_written(path: Path, line: str) -> None:
+    """Re-read the file and demand byte-for-byte equality with the joke.
+
+    The scorer reads the file, not this process's memory, so a write
+    that silently truncated or re-encoded the text would still look
+    fine in memory. Comparing digests catches that before we report
+    success.
     """
-    problems = []
-    if not MIN_ENTRY_LEN <= len(entry) <= MAX_ENTRY_LEN:
-        problems.append(
-            f"length {len(entry)} outside {MIN_ENTRY_LEN}-{MAX_ENTRY_LEN}"
-        )
-    if entry.strip() != entry or not entry.strip():
-        problems.append("blank or padded")
-    if "\n" in entry or "\r" in entry:
-        problems.append("not a single line")
-    if "  " in entry or "\t" in entry:
-        problems.append("contains doubled or tab whitespace")
-    if len(entry.split()) < MIN_WORDS:
-        problems.append(f"fewer than {MIN_WORDS} words")
-    if (
-        entry.count(REQUIRED_SENTENCE_END) != MAX_SENTENCES
-        or not entry.endswith(REQUIRED_SENTENCE_END)
-    ):
-        problems.append("not exactly one sentence")
-    if problems:
-        raise ValueError("entry rejected: " + "; ".join(problems))
-
-
-def verify_written(path: Path, entry: str) -> None:
-    """Read the output back and confirm it is byte-identical to ENTRY.
-
-    Writing and never re-reading would let a partial or recoded write
-    slip through; the sealed scorer reads the file, so the file itself
-    is what must match, not just the in-memory string.
-    """
-    raw = path.read_bytes()
-    if raw != entry.encode("utf-8"):
+    written = path.read_bytes()
+    want = line.encode("utf-8")
+    if written != want:
         raise ValueError(
-            f"output mismatch: sha256 {hashlib.sha256(raw).hexdigest()} "
-            f"!= expected {hashlib.sha256(entry.encode('utf-8')).hexdigest()}"
+            "written file differs from the entry: "
+            f"sha256 {hashlib.sha256(written).hexdigest()} "
+            f"!= expected {hashlib.sha256(want).hexdigest()}"
         )
 
 
-def main() -> None:
-    # Validate first: a rejected entry must never reach the output file.
-    validate(ENTRY)
-    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    OUTPUT.write_text(ENTRY, encoding="utf-8")
-    OUTPUT.chmod(0o644)
-    # Read it back: the file on disk is what the scorer reads.
-    verify_written(OUTPUT, ENTRY)
-    print(f"wrote {OUTPUT} ({len(ENTRY)} chars)")
+def run() -> None:
+    """Validate the joke, write it, then prove the file matches."""
+    faults = check_entry(JOKE)
+    if faults:
+        raise ValueError("entry rejected: " + "; ".join(faults))
+    DESTINATION.parent.mkdir(parents=True, exist_ok=True)
+    DESTINATION.write_text(JOKE, encoding="utf-8")
+    DESTINATION.chmod(0o644)
+    check_written(DESTINATION, JOKE)
+    print(f"wrote {DESTINATION} ({len(JOKE)} chars)")
 
 
 if __name__ == "__main__":
-    main()
+    run()
